@@ -48,11 +48,12 @@ class Engine extends EventEmitter {
   start() {
     return new Promise((resolve, reject) => {
       try {
-        this.proc = spawn(this.exePath, [], {
-          cwd:         this.cwd,
-          stdio:       ["pipe", "pipe", "pipe"],
-          windowsHide: true,
-        });
+        const spawnOpts = {
+          cwd:   this.cwd,
+          stdio: ["pipe", "pipe", "pipe"],
+        };
+        if (process.platform === "win32") spawnOpts.windowsHide = true;
+        this.proc = spawn(this.exePath, [], spawnOpts);
       } catch (e) { return reject(e); }
 
       this.running = true;

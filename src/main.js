@@ -10,20 +10,17 @@ const { CheckoutService, WEBHOOK_RE } = require("./checkouts");
 const Scheduler = require("./scheduler");
 const updater   = require("./updater");
 
-// Windows Server / Remote Desktop has no usable GPU: Chromium's GPU process
-// crashes in a loop (exit code -1073741819) and the window stays blank.
-// MakeBot+ draws nothing that needs the GPU, so render in software.
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch("disable-gpu");
-// Even in software mode Chromium starts a sandboxed GPU helper; on some Windows
-// Server setups the OS kills that sandbox on launch (0xC0000005), Chromium gives
-// up after 6 tries and exits ("GPU process isn't usable. Goodbye."). The app only
-// loads its own local files, so running without the Chromium sandbox is safe here.
-app.commandLine.appendSwitch("disable-gpu-sandbox");
-app.commandLine.appendSwitch("no-sandbox");
-// Do the (software) drawing inside the app process instead of a helper process —
-// avoids the black window some servers show when the helper can't present frames.
-app.commandLine.appendSwitch("in-process-gpu");
+const isMac = process.platform === "darwin";
+const isWin = process.platform === "win32";
+
+// Windows Server / Remote Desktop has no usable GPU — these flags are only needed there.
+if (isWin) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch("disable-gpu");
+  app.commandLine.appendSwitch("disable-gpu-sandbox");
+  app.commandLine.appendSwitch("no-sandbox");
+  app.commandLine.appendSwitch("in-process-gpu");
+}
 
 const isDev     = process.env.NODE_ENV === "development" || !app.isPackaged;
 const engineDir = isDev
@@ -44,7 +41,8 @@ let engine = null;
 const getConfig = () => cfg;
 const saveCfg   = (c) => { cfg = c; saveConfig(cfg); };
 
-function getEngineExe() { return cfg.engineExe || path.join(engineDir, "make-engine.exe"); }
+const defaultEngineName = isWin ? "make-engine.exe" : "make-engine";
+function getEngineExe() { return cfg.engineExe || path.join(engineDir, defaultEngineName); }
 function getEngineDir() { return cfg.engineExe ? path.dirname(cfg.engineExe) : engineDir; }
 
 // ── WebSocket server ──────────────────────────────────────────────────────────
@@ -98,7 +96,10 @@ wss.attach({ checkouts, scheduler, tracker, schedulesWithNext });
 function createWindow() {
   win = new BrowserWindow({
     width:1280, height:820, minWidth:900, minHeight:600,
-    backgroundColor:"#0a0b09", frame:false,
+    backgroundColor:"#0a0b09",
+    frame: false,
+    titleBarStyle: isMac ? "hiddenInset" : undefined,
+    trafficLightPosition: isMac ? { x: 12, y: 18 } : undefined,
     webPreferences:{
       preload: path.join(__dirname, "preload.js"),
       contextIsolation:true, nodeIntegration:false, webSecurity:false,
@@ -117,9 +118,11 @@ function createWindow() {
   wc.on("preload-error", (_e, p, err) => console.log(`[window] preload error in ${p}: ${err.stack || err}`));
   wc.on("render-process-gone", (_e, d) => console.log(`[window] renderer crashed: ${d.reason} (exit ${d.exitCode})`));
   wc.on("unresponsive", () => console.log("[window] page not responding"));
-  // Ctrl+Shift+I (or F12) opens DevTools — the window is frameless so there's no menu
+  // Ctrl+Shift+I / Cmd+Option+I (or F12) opens DevTools
   wc.on("before-input-event", (_e, input) => {
-    if (input.type === "keyDown" && (input.key === "F12" || (input.control && input.shift && input.key.toLowerCase() === "i")))
+    if (input.type !== "keyDown") return;
+    const mod = isMac ? input.meta : input.control;
+    if (input.key === "F12" || (mod && input.shift && input.key.toLowerCase() === "i"))
       wc.toggleDevTools();
   });
 }
@@ -135,6 +138,8 @@ app.whenReady().then(() => {
 
 function shutdown() { engine?.kill(); wss.stop(); checkouts.stop(); scheduler.stop(); app.quit(); }
 app.on("window-all-closed", shutdown);
+// Mac: re-create window if dock icon is clicked and no windows are open
+app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 
 // ── push to renderer + WS clients ────────────────────────────────────────────
 // accepts (msg, type) for GUI messages or a parsed engine entry object
@@ -154,7 +159,7 @@ async function startEngineProcess() {
   const cwd     = getEngineDir();
 
   if (!fs.existsSync(exePath))
-    return { ok:false, err:`make-engine.exe not found at:\n${exePath}` };
+    return { ok:false, err:`Engine not found at:\n${exePath}` };
 
   try { fs.accessSync(exePath, fs.constants.X_OK); }
   catch { pushLog("Warning: permission check failed on exe, attempting spawn anyway","warn"); }
@@ -225,10 +230,13 @@ ipcMain.handle("engine:sendRepeat", async (_, { cmd, times, delayMs }) => {
 });
 
 ipcMain.handle("engine:pickExe", async () => {
-  const r = await dialog.showOpenDialog(win, {
-    title:"Locate make-engine.exe", properties:["openFile"],
-    filters:[{ name:"Executable", extensions:["exe"] }],
-  });
+  const opts = {
+    title: isMac ? "Locate make-engine" : "Locate make-engine.exe",
+    properties: ["openFile"],
+  };
+  if (isWin) opts.filters = [{ name:"Executable", extensions:["exe"] }];
+  if (isMac) opts.properties.push("treatPackageAsDirectory");
+  const r = await dialog.showOpenDialog(win, opts);
   if (r.canceled || !r.filePaths.length) return null;
   cfg.engineExe = r.filePaths[0]; saveConfig(cfg);
   return r.filePaths[0];

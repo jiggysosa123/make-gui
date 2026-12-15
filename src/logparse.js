@@ -32,7 +32,7 @@ function classify(level, msg) {
     return "fail";
   }
   if (m.includes("stopping task") || m === "stopped")      return "stopped";
-  if (/(^|-> )success\b/.test(m))                          return "success";
+  if (/(^|-> )success\b/.test(m) || m === "successful login") return "success";
   if (m.includes("mismatch"))                              return "fail";
   if (m.includes("captcha"))                               return "captcha";
   if (m.includes("adding to cart") || m.includes("add to cart") || m.includes("carting")) return "cart";
