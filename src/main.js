@@ -206,7 +206,27 @@ async function startEngineProcess() {
 // ── IPC: window controls ──────────────────────────────────────────────────────
 ipcMain.on("window:minimize", () => win?.minimize());
 ipcMain.on("window:maximize", () => win?.isMaximized() ? win.unmaximize() : win.maximize());
-ipcMain.on("window:close",    () => shutdown());
+ipcMain.on("window:close", async () => {
+  if (engine?.running) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: "question",
+      buttons: ["Stop Engine & Quit", "Quit Without Stopping", "Cancel"],
+      defaultId: 0,
+      cancelId: 2,
+      title: "MakeBot+",
+      message: "Engine is still running",
+      detail: "Do you want to stop all tasks and the engine before quitting?",
+    });
+    if (response === 2) return; // Cancel
+    if (response === 0) {
+      // Stop all tasks first, then kill engine
+      try { await engine.sendRepeat("3", 3, 300); } catch {}
+      await new Promise(r => setTimeout(r, 500));
+      engine.kill();
+    }
+  }
+  shutdown();
+});
 
 // ── IPC: clipboard ────────────────────────────────────────────────────────────
 ipcMain.handle("clipboard:write", (_, text) => { clipboard.writeText(text); return true; });
