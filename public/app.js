@@ -2118,7 +2118,7 @@ function renderBasicMain(main, activeGroup, rebuild) {
       });
       body.appendChild(row1);
 
-      // row 2: keywords, site, mode, size, colour, qty, delay
+      // row 2: keywords + site (wider layout)
       const row2 = mk("div","bt-card-row");
 
       // keywords bubble field
@@ -2157,8 +2157,18 @@ function renderBasicMain(main, activeGroup, rebuild) {
       kwCol.appendChild(kwLbl); kwCol.appendChild(kwContainer);
       row2.appendChild(kwCol);
 
-      // inline fields — MODE gets a dropdown, rest are text inputs
-      [["SITE","site"],["MODE","mode"],["SIZE","size"],["COLOUR","color"],["QTY","cartQuantity"],["DELAY","delay"]].forEach(([lbl,key])=>{
+      // site field — wide, sits next to keywords
+      const siteCol = mk("div","bt-card-col"); siteCol.style.flex = "1"; siteCol.style.minWidth = "200px";
+      const siteLbl = mk("div","bt-card-lbl"); siteLbl.textContent = "SITE";
+      const siteInp = mk("input","finput bt-card-inp"); siteInp.value = r.site||""; siteInp.placeholder = "site";
+      siteInp.oninput = () => { r.site = siteInp.value; scheduleSave(); };
+      siteCol.appendChild(siteLbl); siteCol.appendChild(siteInp);
+      row2.appendChild(siteCol);
+      body.appendChild(row2);
+
+      // row 3: mode, size, colour, qty, delay
+      const row3 = mk("div","bt-card-row");
+      [["MODE","mode"],["SIZE","size"],["COLOUR","color"],["QTY","cartQuantity"],["DELAY","delay"]].forEach(([lbl,key])=>{
         const col = mk("div","bt-card-col bt-card-sm-col");
         const lb = mk("div","bt-card-lbl"); lb.textContent = lbl;
         if (key === "mode") {
@@ -2174,9 +2184,9 @@ function renderBasicMain(main, activeGroup, rebuild) {
           inp.oninput = () => { r[key] = inp.value; scheduleSave(); };
           col.appendChild(lb); col.appendChild(inp);
         }
-        row2.appendChild(col);
+        row3.appendChild(col);
       });
-      body.appendChild(row2);
+      body.appendChild(row3);
       card.appendChild(body);
 
       // right: delete + duplicate
@@ -2684,7 +2694,7 @@ function renderEngine(p) {
   const meta = mk("div","st-meta"); meta.innerHTML = statMetaHtml();
   p.appendChild(meta);
 
-  // ── engine controls card ──────────────────────────────────────────────────
+  // ── engine controls + quick commands (consolidated) ────────────────────────
   const card = mk("div","card");
   const hdr  = mk("div","card-hdr"); hdr.textContent="Engine Controls";
   const body = mk("div","card-body");
@@ -2705,16 +2715,6 @@ function renderEngine(p) {
   bStart.disabled = S.engineRunning;
   bStop.disabled  = !S.engineRunning;
 
-  const bSettings = mkBtn("Engine path, webhook & IMAP →","sm", ()=>switchTab("settings"));
-  [bStart, bStop, mk("div","spacer"), bSettings].forEach(b=>body.appendChild(b));
-  card.appendChild(hdr); card.appendChild(body); p.appendChild(card);
-
-  // ── quick-action command palette ──────────────────────────────────────────
-  const qCard = mk("div","card");
-  const qHdr  = mk("div","card-hdr"); qHdr.textContent = "Quick Commands";
-  const qBody = mk("div","card-body");
-  qBody.style.cssText="display:flex;gap:8px;flex-wrap:wrap;align-items:center";
-
   // task group selector — populated from S.taskFiles keys
   const grpSelect = mk("select","finput");
   grpSelect.style.cssText="width:160px;padding:4px 8px;font-size:11px";
@@ -2734,7 +2734,6 @@ function renderEngine(p) {
 
   async function sendStop(num, label) {
     if (!S.engineRunning) { notRunning(); return; }
-    // repeat 3× — engine may be mid-task and miss a single write
     pushLog(`> ${num}) ${label} (sending×3)…`,"dim");
     await api.engine.sendRepeat(num, 3, 350);
   }
@@ -2744,39 +2743,44 @@ function renderEngine(p) {
     const grp = grpSelect.value;
     if (!grp) { toast("No task group selected"); return; }
     pushLog(`> ${num}) ${label}: ${grp}`,"dim");
-    // wait for the exact prompt the engine prints, then send group name
-    await api.engine.sendThenWait(
-      num,
-      "Enter group name",   // exact string the engine prints
-      grp,
-      4000
-    );
+    await api.engine.sendThenWait(num, "Enter group name", grp, 4000);
   }
 
+  // engine start/stop row
+  [bStart, bStop].forEach(b=>body.appendChild(b));
+
+  // divider
+  const divider = mk("div"); divider.style.cssText="width:100%;height:1px;background:var(--border);margin:4px 0";
+  body.appendChild(divider);
+
+  // quick command buttons
   const cmds = [
     { label:"↺ Reload Data",    action: ()=>sendCmd("0","Reload User Data") },
     { label:"▶ Start All",      action: ()=>sendCmd("1","Start all tasks"),  cls:"pr" },
     { label:"■ Stop All",       action: ()=>sendStop("3","Stop all tasks"),  cls:"dg" },
-    { label:"▶ Start Group →",  action: ()=>sendCmdWithGroup("2","Start task group") },
-    { label:"■ Stop Group →",   action: ()=>sendCmdWithGroup("4","Stop task group"), cls:"dg" },
-    { label:"▶ IMAP Clients",   action: ()=>sendCmd("7","Start IMAP clients") },
-    { label:"🔍 Property View", action: ()=>sendCmd("8","Property view") },
   ];
+  cmds.forEach(({ label, action, cls }) => body.appendChild(mkBtn(label, cls||"", action)));
 
-  cmds.forEach(({ label, action, cls }) => {
-    qBody.appendChild(mkBtn(label, cls||"", action));
-  });
-
-  // group selector sits between the group commands
+  // group selector + group buttons
   const grpWrap = mk("div");
   grpWrap.style.cssText="display:flex;align-items:center;gap:5px;margin-left:4px";
   const grpLbl = mk("span","info-dim"); grpLbl.textContent="Group:";
   grpWrap.appendChild(grpLbl); grpWrap.appendChild(grpSelect);
-  // insert before "Start Group" button — find its index
-  const startGrpBtn = qBody.children[3]; // 0=reload,1=startall,2=stopall,3=startgrp
-  qBody.insertBefore(grpWrap, startGrpBtn);
+  body.appendChild(grpWrap);
+  body.appendChild(mkBtn("▶ Start Group","", ()=>sendCmdWithGroup("2","Start task group")));
+  body.appendChild(mkBtn("■ Stop Group","dg", ()=>sendCmdWithGroup("4","Stop task group")));
 
-  qCard.appendChild(qHdr); qCard.appendChild(qBody); p.appendChild(qCard);
+  // divider
+  const divider2 = mk("div"); divider2.style.cssText="width:100%;height:1px;background:var(--border);margin:4px 0";
+  body.appendChild(divider2);
+
+  // utility commands
+  body.appendChild(mkBtn("▶ IMAP Clients","", ()=>sendCmd("7","Start IMAP clients")));
+  body.appendChild(mkBtn("🔍 Property View","", ()=>sendCmd("8","Property view")));
+  body.appendChild(mk("div","spacer"));
+  body.appendChild(mkBtn("Engine path, webhook & IMAP →","sm", ()=>switchTab("settings")));
+
+  card.appendChild(hdr); card.appendChild(body); p.appendChild(card);
 
   // ── scheduled starts ──────────────────────────────────────────────────────
   p.appendChild(buildScheduleCard());
@@ -3533,9 +3537,6 @@ function renderDashboard(p) {
     prodBody.appendChild(prodGrid);
   }
   prodCard.appendChild(prodBody); p.appendChild(prodCard);
-
-  // ── schedules ──────────────────────────────────────────────────────────────
-  p.appendChild(buildScheduleCard());
 }
 
 // ── RENDER DISPATCH ───────────────────────────────────────────────────────────
@@ -3654,13 +3655,17 @@ function renderHelp(p) {
       <tr><td ${tdS}>Exclude</td><td ${tdS}>Prefix with <code ${cS}>-</code></td><td ${tdS}><code ${cS}>yeezy slide -onyx</code></td></tr></table>
       <p style="margin:12px 0 6px;font-size:13px;color:var(--text-dim);">Do not use <code ${cS}>+</code> symbols for keywords — separate keywords with spaces. Use <code ${cS}>-</code> before a keyword to exclude it.</p>
       <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text);">Multiple Variants</h3>
-      <p style="margin:0 0 6px;font-size:13px;color:var(--text-dim);">Separate with <code ${cS}>##</code>: <code ${cS}>:44532194181288##:44532194181295</code></p>
+      <p style="margin:0 0 6px;font-size:13px;color:var(--text-dim);">Separate variants with a space: <code ${cS}>:44532194181288 :44532194181295 :44532194181301</code></p>
       <p style="margin:0 0 6px;font-size:13px;color:var(--text-dim);">Use <code ${cS}>:random</code> as a wildcard fallback if the specific variant is sold out.</p>
       <p style="margin:0 0 0;font-size:13px;color:var(--text-dim);">Selection among multiple variants is random. If you want a specific variant, input only that one.</p>
       <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text);">Detection Limit</h3>
       <p style="margin:0;font-size:13px;color:var(--text-dim);">MakeBot+ scans up to <strong style="color:var(--text)">25 items</strong> from the sitemap by default. If the target product is deeper in the catalog, use a variant ID instead of keywords.</p>
-      <h3 id="help-multicart" style="margin:18px 0 8px;font-size:14px;color:var(--text);">Multi-Cart (Beta)</h3>
-      <p style="margin:0;font-size:13px;color:var(--text-dim);">To add multiple products to one cart, separate keywords with <code ${cS}>+</code>: <code ${cS}>yeezy slide + yeezy foam</code>. Both items are carted before checkout. You cannot mix keywords and variants in a multi-cart.</p>`},
+      <h3 id="help-multicart" style="margin:18px 0 8px;font-size:14px;color:var(--text);">Multi-Cart</h3>
+      <p style="margin:0 0 8px;font-size:13px;color:var(--text-dim);">Use <code ${cS}>+</code> to add multiple variants to one cart. Each <code ${cS}>+</code> adds another item.</p>
+      <table ${tS}><tr><th ${thS}>Goal</th><th ${thS}>Input</th><th ${thS}>Size</th><th ${thS}>Color</th></tr>
+      <tr><td ${tdS}>Two different items</td><td ${tdS}><code ${cS}>variant1 + variant2</code></td><td ${tdS}><code ${cS}>random + random</code></td><td ${tdS}><code ${cS}>random + random</code></td></tr>
+      <tr><td ${tdS}>Extra qty of one item</td><td ${tdS}><code ${cS}>variant1 + variant1 + variant2</code></td><td ${tdS}><code ${cS}>random + random + random</code></td><td ${tdS}><code ${cS}>random + random + random</code></td></tr></table>
+      <p style="margin:8px 0 0;font-size:13px;color:var(--text-dim);">Size and Color columns must have a value for each item separated by <code ${cS}>+</code>. If both items are random, use <code ${cS}>random + random</code>.</p>`},
 
     { id:"account", title:"Account", icon:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></svg>', html:`
       <h2 style="margin:0 0 16px;font-size:18px;color:var(--text);">Accounts &amp; Login Mode</h2>
