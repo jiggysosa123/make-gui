@@ -2782,6 +2782,24 @@ function renderEngine(p) {
 
   card.appendChild(hdr); card.appendChild(body); p.appendChild(card);
 
+  // ── mobile access card ───────────────────────────────────────────────────
+  const mCard = mk("div","card");
+  const mHdr  = mk("div","card-hdr"); mHdr.textContent = "Mobile Access";
+  const mBody = mk("div","card-body");
+  mBody.style.cssText = "display:flex;gap:12px;align-items:center;flex-wrap:wrap";
+  const mUrl = mk("span","info-dim"); mUrl.textContent = "Loading…";
+  const mCopy = mkBtn("Copy URL","sm", () => {
+    api.clipboard.write(mUrl.dataset.url || ""); toast("Copied");
+  });
+  mBody.appendChild(mUrl); mBody.appendChild(mCopy);
+  mCard.appendChild(mHdr); mCard.appendChild(mBody); p.appendChild(mCard);
+  api.webui.info().then(info => {
+    const url = info.tailscale || info.lan;
+    mUrl.textContent = url;
+    mUrl.dataset.url = url;
+    mUrl.style.cssText = "font-family:monospace;font-size:13px;color:var(--accent);user-select:all";
+  });
+
   // ── scheduled starts ──────────────────────────────────────────────────────
   p.appendChild(buildScheduleCard());
 

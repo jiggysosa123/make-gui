@@ -9,6 +9,7 @@ const { TaskTracker } = require("./logparse");
 const { CheckoutService, WEBHOOK_RE } = require("./checkouts");
 const Scheduler = require("./scheduler");
 const updater   = require("./updater");
+const WebUI     = require("./webui");
 
 const isMac = process.platform === "darwin";
 const isWin = process.platform === "win32";
@@ -92,6 +93,9 @@ function schedulesWithNext() { return scheduler.list().map(s => ({ ...s, nextRun
 
 wss.attach({ checkouts, scheduler, tracker, schedulesWithNext });
 
+// ── mobile web UI server ─────────────────────────────────────────────────────
+const webui = new WebUI();
+
 // ── window ────────────────────────────────────────────────────────────────────
 function createWindow() {
   win = new BrowserWindow({
@@ -130,13 +134,14 @@ function createWindow() {
 app.whenReady().then(() => {
   createWindow();
   wss.start();
+  webui.start();
   checkouts.startRelay();
   checkouts.startBot();
   scheduler.start();
   if (!isDev) updater.init(win);
 });
 
-function shutdown() { engine?.kill(); wss.stop(); checkouts.stop(); scheduler.stop(); app.quit(); }
+function shutdown() { engine?.kill(); wss.stop(); webui.stop(); checkouts.stop(); scheduler.stop(); app.quit(); }
 app.on("window-all-closed", shutdown);
 // Mac: re-create window if dock icon is clicked and no windows are open
 app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -266,10 +271,12 @@ ipcMain.handle("engine:getExePath", () => getEngineExe());
 
 // WS server port/address info → show in Engine tab
 ipcMain.handle("ws:info", () => {
-  const { _localAddresses } = wss;
   const addrs = wss._localAddresses();
   return { port: wss.port, lan: addrs.lan, tailscale: addrs.ts };
 });
+
+// Mobile web UI info
+ipcMain.handle("webui:info", () => webui.info());
 
 // ── IPC: file system ──────────────────────────────────────────────────────────
 function dataDir()               { return getEngineDir(); }

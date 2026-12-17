@@ -83,6 +83,9 @@ contextBridge.exposeInMainWorld("api", {
   ws: {
     info: () => ipcRenderer.invoke("ws:info"),
   },
+  webui: {
+    info: () => ipcRenderer.invoke("webui:info"),
+  },
   fetch: {
     ogImage: (url) => ipcRenderer.invoke("fetch:ogImage", url),
   },
